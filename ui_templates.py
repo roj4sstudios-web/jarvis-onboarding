@@ -249,6 +249,44 @@ def render_onboarding_html(
       color: #fca5a5;
     }}
 
+    .direct-jarvis-box {{
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(34, 211, 238, 0.2);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+    }}
+    .direct-jarvis-text {{
+      font-size: 11px;
+      letter-spacing: 1.3px;
+      color: #7cc4d1;
+      text-transform: uppercase;
+    }}
+    .btn-direct-jarvis {{
+      display: block;
+      width: 100%;
+      padding: 10px 14px;
+      background: rgba(4, 13, 20, 0.85);
+      border: 1px solid rgba(34, 211, 238, 0.45);
+      border-radius: 6px;
+      color: var(--cyan);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }}
+    .btn-direct-jarvis:hover {{
+      background: rgba(34, 211, 238, 0.16);
+      border-color: var(--cyan);
+      box-shadow: 0 0 14px var(--cyan-glow);
+      color: #e6fbff;
+    }}
+
     .manage-bar {{
       margin-top: 14px;
       padding: 10px 12px;
@@ -423,6 +461,13 @@ def render_onboarding_html(
       <div class="actions">
         <button id="btnGuardar" type="submit" class="btn-primary">Registrar Operador</button>
         <button type="button" class="btn-clear" onclick="limpiarCampos()">Limpiar</button>
+      </div>
+
+      <div class="direct-jarvis-box">
+        <span class="direct-jarvis-text">¿Ya tienes cuenta? No necesitas registrarte</span>
+        <a href="https://jarvis-asistente-nxdl.onrender.com/login" class="btn-direct-jarvis">
+          Ir a J.A.R.V.I.S
+        </a>
       </div>
     </form>
 
