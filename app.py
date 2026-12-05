@@ -58,6 +58,82 @@ MAPA_COLUMNAS = {
     "cuarta": "cuenta_cuarta",
 }
 
+PRIVACY_HTML = """
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidad — J.A.R.V.I.S</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 40px auto;
+      padding: 0 20px;
+      line-height: 1.65;
+      color: #e2e8f0;
+      background-color: #090d16;
+    }
+    h1, h2 {
+      color: #38bdf8;
+    }
+    .card {
+      background-color: #111827;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 28px;
+    }
+    a {
+      color: #38bdf8;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Política de Privacidad — J.A.R.V.I.S</h1>
+    <p><strong>Última actualización:</strong> Diciembre 2026</p>
+    <p>
+      Esta política describe cómo <strong>J.A.R.V.I.S</strong> (Onboarding y Asistente) maneja la información
+      obtenida mediante el registro de operadores y la vinculación de cuentas de Google a través de OAuth 2.0.
+    </p>
+
+    <h2>1. Información y permisos solicitados</h2>
+    <ul>
+      <li><strong>Perfil de operador:</strong> identificador de usuario, nombre de trato, contraseña y, de forma opcional, una clave API de Gemini proporcionada por el operador.</li>
+      <li><strong>Gmail:</strong> lectura, redacción y gestión de mensajes o etiquetas autorizadas por el operador para asistir en su bandeja de entrada.</li>
+      <li><strong>Google Calendar:</strong> consulta y gestión de eventos y horarios vinculados a las cuentas autorizadas del operador.</li>
+      <li><strong>Google Tasks:</strong> lectura de tareas pendientes asociadas a la cuenta conectada.</li>
+      <li><strong>Google Drive:</strong> acceso limitado a archivos creados o abiertos con la aplicación mediante el permiso <code>drive.file</code>.</li>
+    </ul>
+
+    <h2>2. Uso de los datos</h2>
+    <p>
+      La información y los tokens de acceso se utilizan exclusivamente para autenticar al operador, ejecutar las
+      funciones solicitadas dentro de J.A.R.V.I.S y mantener operativas sus cuentas vinculadas. No utilizamos datos
+      de Google para publicidad ni para entrenar modelos externos no autorizados.
+    </p>
+
+    <h2>3. Almacenamiento, seguridad y revocación</h2>
+    <p>
+      Los perfiles de operadores y los tokens de Google (incluyendo <code>refresh_token</code> cuando Google lo emite) se
+      almacenan en <strong>Supabase</strong> y se asocian únicamente al slot de cuenta seleccionado por el operador
+      (<code>principal</code>, <code>secundaria</code>, <code>terciaria</code> o <code>cuarta</code>). El operador puede
+      eliminar un token o su usuario desde el portal, o revocar el acceso en cualquier momento desde la configuración
+      de seguridad de su Cuenta de Google.
+    </p>
+
+    <h2>4. Contacto</h2>
+    <p>
+      Si tienes dudas sobre esta política o deseas solicitar la eliminación de tus datos, comunícate a través de
+      los canales oficiales del administrador o a <strong>lalbertoroja034@gmail.com</strong>.
+    </p>
+    <p><a href="/">← Volver a J.A.R.V.I.S Onboarding</a></p>
+  </div>
+</body>
+</html>
+"""
+
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 
@@ -164,6 +240,11 @@ def _extraer_estado_cuentas(fila_usuario: dict | None) -> tuple[dict, list[str]]
             estado[slot] = "Conectada"
             lista_discord.append(f"**{slot.capitalize()}**: conectada")
     return estado, lista_discord
+
+
+@app.get("/privacidad", response_class=HTMLResponse)
+def vista_privacidad():
+    return HTMLResponse(content=PRIVACY_HTML, status_code=200)
 
 
 @app.get("/logotipo.png")
