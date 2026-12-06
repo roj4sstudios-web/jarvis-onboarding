@@ -74,7 +74,7 @@ def render_onboarding_html(
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="google-site-verification" content="Jw3-61CdbhMkgl-rqBXR-CcsER40ozI_3Uq6WrU8HlM" />
-  <title>J.A.R.V.I.S · Registro de Operador</title>
+  <title>J.A.R.V.I.S · Rojas AppsPro — Portal de Operadores</title>
   <link rel="icon" type="image/png" href="/logotipo.png" />
   <style>
     :root {{
@@ -103,12 +103,13 @@ def render_onboarding_html(
       flex-direction: column;
       align-items: center;
       gap: 8px;
-      letter-spacing: 6px;
+      letter-spacing: 5px;
       font-weight: 700;
       font-size: 14px;
       color: var(--cyan);
       margin-bottom: 14px;
       text-transform: uppercase;
+      text-align: center;
     }}
     .top-logo {{
       width: 68px;
@@ -151,6 +152,27 @@ def render_onboarding_html(
       box-shadow: 0 0 35px rgba(6, 182, 212, 0.16);
       border-radius: 12px;
       padding: 34px 28px 24px;
+    }}
+    .app-summary {{
+      background: rgba(4, 13, 20, 0.75);
+      border: 1px solid rgba(34, 211, 238, 0.24);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }}
+    .app-summary-title {{
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: var(--cyan);
+      letter-spacing: 0.6px;
+      text-align: center;
+    }}
+    .app-summary-desc {{
+      margin: 0;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #cbd5e1;
+      text-align: center;
     }}
     .grid-2 {{
       display: grid;
@@ -422,8 +444,8 @@ def render_onboarding_html(
 </head>
 <body>
   <div class="brand">
-    <img src="/logotipo.png" alt="J.A.R.V.I.S Logo" class="top-logo" />
-    <span>◈ J.A.R.V.I.S · ONBOARDING</span>
+    <img src="/logotipo.png" alt="J.A.R.V.I.S · Rojas AppsPro Logo" class="top-logo" />
+    <span>◈ J.A.R.V.I.S · Rojas AppsPro</span>
   </div>
 
   <div class="hud-ring">
@@ -432,6 +454,16 @@ def render_onboarding_html(
   </div>
 
   <div class="card">
+    <section class="app-summary" aria-label="Acerca de la aplicación">
+      <h1 class="app-summary-title">J.A.R.V.I.S · Rojas AppsPro</h1>
+      <p class="app-summary-desc">
+        Portal de registro y vinculación OAuth para operadores de <strong>J.A.R.V.I.S · Rojas AppsPro</strong>.
+        Permite configurar perfiles de operador y conectar de forma autorizada cuentas de Google para asistir en la
+        gestión de correos (Gmail), agenda y recordatorios (Google Calendar y Tasks) y archivos de trabajo (Google Drive)
+        según las instrucciones explícitas del usuario.
+      </p>
+    </section>
+
     {alerta_html}
 
     <form id="registroForm" method="post" action="/usuarios/crear" autocomplete="off">
@@ -494,7 +526,7 @@ def render_onboarding_html(
     <div class="hud-footer">
       <span>● SECURITY PROTOCOL</span>
       <a href="/privacidad" class="privacy-link">Política de Privacidad</a>
-      <span>ROJAS APPSPRO HUD · 100% ENCRYPTED</span>
+      <span>J.A.R.V.I.S · Rojas AppsPro</span>
     </div>
   </div>
 

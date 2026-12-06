@@ -24,7 +24,7 @@ from security_limiter import (
 )
 from ui_templates import render_onboarding_html
 
-app = FastAPI(title="J.A.R.V.I.S Onboarding & OAuth")
+app = FastAPI(title="J.A.R.V.I.S · Rojas AppsPro — Onboarding & OAuth")
 
 BASE_DIR = Path(__file__).resolve().parent
 LOGO_PATH = BASE_DIR / "logotipo.png"
@@ -64,7 +64,7 @@ PRIVACY_HTML = """
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Política de Privacidad — J.A.R.V.I.S</title>
+  <title>Política de Privacidad — J.A.R.V.I.S · Rojas AppsPro</title>
   <style>
     body {
       font-family: Arial, sans-serif;
@@ -91,11 +91,11 @@ PRIVACY_HTML = """
 </head>
 <body>
   <div class="card">
-    <h1>Política de Privacidad — J.A.R.V.I.S</h1>
+    <h1>Política de Privacidad — J.A.R.V.I.S · Rojas AppsPro</h1>
     <p><strong>Última actualización:</strong> Diciembre 2026</p>
     <p>
-      Esta política describe cómo <strong>J.A.R.V.I.S</strong> (Onboarding y Asistente) maneja la información
-      obtenida mediante el registro de operadores y la vinculación de cuentas de Google a través de OAuth 2.0.
+      Esta política describe cómo <strong>J.A.R.V.I.S · Rojas AppsPro</strong> (Onboarding y Asistente) maneja la
+      información obtenida mediante el registro de operadores y la vinculación de cuentas de Google a través de OAuth 2.0.
     </p>
 
     <h2>1. Información y permisos solicitados</h2>
@@ -110,8 +110,8 @@ PRIVACY_HTML = """
     <h2>2. Uso de los datos</h2>
     <p>
       La información y los tokens de acceso se utilizan exclusivamente para autenticar al operador, ejecutar las
-      funciones solicitadas dentro de J.A.R.V.I.S y mantener operativas sus cuentas vinculadas. No utilizamos datos
-      de Google para publicidad ni para entrenar modelos externos no autorizados.
+      funciones solicitadas dentro de J.A.R.V.I.S · Rojas AppsPro y mantener operativas sus cuentas vinculadas. No
+      utilizamos datos de Google para publicidad ni para entrenar modelos externos no autorizados.
     </p>
 
     <h2>3. Almacenamiento, seguridad y revocación</h2>
@@ -128,7 +128,7 @@ PRIVACY_HTML = """
       Si tienes dudas sobre esta política o deseas solicitar la eliminación de tus datos, comunícate a través de
       los canales oficiales del administrador o a <strong>lalbertoroja034@gmail.com</strong>.
     </p>
-    <p><a href="/">← Volver a J.A.R.V.I.S Onboarding</a></p>
+    <p><a href="/">← Volver a J.A.R.V.I.S · Rojas AppsPro</a></p>
   </div>
 </body>
 </html>
