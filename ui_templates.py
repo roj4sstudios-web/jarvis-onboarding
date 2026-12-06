@@ -73,6 +73,7 @@ def render_onboarding_html(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="Jw3-61CdbhMkgl-rqBXR-CcsER40ozI_3Uq6WrU8HlM" />
   <title>J.A.R.V.I.S · Registro de Operador</title>
   <link rel="icon" type="image/png" href="/logotipo.png" />
   <style>
@@ -337,11 +338,22 @@ def render_onboarding_html(
       margin-top: 16px;
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
       font-size: 10px;
       letter-spacing: 1.5px;
       color: var(--muted);
       border-top: 1px solid rgba(14, 116, 144, 0.35);
       padding-top: 12px;
+    }}
+    .privacy-link {{
+      color: var(--cyan);
+      text-decoration: none;
+      font-weight: 600;
+    }}
+    .privacy-link:hover {{
+      text-decoration: underline;
     }}
 
     .modal-backdrop {{
@@ -481,6 +493,7 @@ def render_onboarding_html(
 
     <div class="hud-footer">
       <span>● SECURITY PROTOCOL</span>
+      <a href="/privacidad" class="privacy-link">Política de Privacidad</a>
       <span>ROJAS APPSPRO HUD · 100% ENCRYPTED</span>
     </div>
   </div>
