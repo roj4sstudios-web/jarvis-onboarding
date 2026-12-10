@@ -30,28 +30,30 @@ def render_onboarding_html(
 
     tarjetas_modal = ""
     for slot_key, slot_label in slots:
+        slot_esc = html.escape(slot_key, quote=True)
+        label_esc = html.escape(slot_label, quote=True)
         correo = estado_cuentas.get(slot_key, "")
         if correo:
             correo_esc = html.escape(str(correo), quote=True)
             badge = f"<span class='badge-ok'>✓ {correo_esc}</span>"
             acciones_slot = f"""
-              <a class="btn-cyan-sm" href="/auth/google/start?usuario={u_url}&slot={slot_key}">Cambiar</a>
+              <a class="btn-cyan-sm" href="/auth/google/start?usuario={u_url}&slot={slot_esc}">Cambiar</a>
               <form method="post" action="/usuarios/token/eliminar" style="display:inline;margin:0;">
                 <input type="hidden" name="usuario" value="{u_esc}" />
-                <input type="hidden" name="slot" value="{slot_key}" />
-                <button type="submit" class="btn-danger-sm" onclick="return confirm('¿Quitar el token de {slot_label}?')">Quitar</button>
+                <input type="hidden" name="slot" value="{slot_esc}" />
+                <button type="submit" class="btn-danger-sm" onclick="return confirm('¿Quitar el token de {label_esc}?')">Quitar</button>
               </form>
             """
         else:
             badge = "<span class='badge-pend'>Sin vincular</span>"
             acciones_slot = (
-                f'<a class="btn-cyan-sm" href="/auth/google/start?usuario={u_url}&slot={slot_key}">Conectar</a>'
+                f'<a class="btn-cyan-sm" href="/auth/google/start?usuario={u_url}&slot={slot_esc}">Conectar</a>'
             )
 
         tarjetas_modal += f"""
         <div class="slot-row">
           <div>
-            <div class="slot-title">{slot_label}</div>
+            <div class="slot-title">{label_esc}</div>
             {badge}
           </div>
           <div class="slot-actions">
@@ -596,6 +598,7 @@ def render_onboarding_html(
 
     function toggleSecret(inputId, btn) {{
       const inp = document.getElementById(inputId);
+      if (!inp) return;
       if (inp.type === "password") {{
         inp.type = "text";
         btn.textContent = "🙈";
@@ -635,7 +638,7 @@ def render_onboarding_html(
         const data = await res.json();
         if (data.bloqueado) {{
           const st = document.getElementById("userStatus");
-          st.textContent = `🔒 ${{data.mensaje_bloqueo}}`;
+          st.textContent = `🔒 ${{data.mensaje_bloqueo || "Operador bloqueado"}}`;
           st.className = "user-status status-bad";
           return;
         }}
@@ -750,7 +753,7 @@ def render_onboarding_html(
           operadorAutenticado = Boolean(data.autenticado);
           if (data.existe) {{
             if (data.bloqueado) {{
-              status.textContent = `🔒 ${{data.mensaje_bloqueo}}`;
+              status.textContent = `🔒 ${{data.mensaje_bloqueo || "Operador bloqueado"}}`;
               status.className = "user-status status-bad";
               bar.style.display = "none";
             }} else {{

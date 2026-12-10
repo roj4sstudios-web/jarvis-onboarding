@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
-from supabase import create_client
+from supabase import create_client, Client
 
 load_dotenv()
 
@@ -29,11 +29,11 @@ app = FastAPI(title="J.A.R.V.I.S · Rojas AppsPro — Onboarding & OAuth")
 BASE_DIR = Path(__file__).resolve().parent
 LOGO_PATH = BASE_DIR / "logotipo.png"
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
-SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip()
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
-GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
-GOOGLE_REDIRECT_URI_ENV = os.getenv("GOOGLE_REDIRECT_URI", "").strip()
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().strip('"').strip("'")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip().strip('"').strip("'")
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip().strip('"').strip("'")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip().strip('"').strip("'")
+GOOGLE_REDIRECT_URI_ENV = os.getenv("GOOGLE_REDIRECT_URI", "").strip().strip('"').strip("'")
 APP_SECRET_KEY = os.getenv("APP_SECRET_KEY", "").strip()
 
 if not APP_SECRET_KEY:
@@ -64,6 +64,7 @@ PRIVACY_HTML = """
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google-site-verification" content="Jw3-61CdbhMkgl-rqBXR-CcsER40ozI_3Uq6WrU8HlM" />
   <title>Política de Privacidad — J.A.R.V.I.S · Rojas AppsPro</title>
   <style>
     body {
@@ -134,7 +135,18 @@ PRIVACY_HTML = """
 </html>
 """
 
-supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+supabase: Client | None = None
+if SUPABASE_URL.startswith(("https://", "http://")) and SUPABASE_KEY:
+    try:
+        supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+    except Exception as exc:
+        print(f"[Onboarding] Aviso inicializando Supabase: {exc}")
+
+
+def _requerir_db() -> Client:
+    if supabase is None:
+        raise HTTPException(status_code=503, detail="Base de datos no configurada.")
+    return supabase
 
 
 def _obtener_ip(request: Request) -> str:
@@ -216,8 +228,26 @@ def _usuario_autenticado(request: Request, usuario: str) -> bool:
         return False
 
 
+def _es_peticion_segura(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").lower()
+    return proto == "https"
+
+
+def _aplicar_cookie_sesion(resp, request: Request, usuario: str) -> None:
+    resp.set_cookie(
+        key=COOKIE_AUTH_NAME,
+        value=_firmar_usuario(usuario),
+        httponly=True,
+        samesite="lax",
+        secure=_es_peticion_segura(request),
+        max_age=SESION_TTL_SEG,
+        path="/",
+    )
+
+
 def _obtener_usuario(usuario: str) -> dict | None:
-    res = supabase.table("usuarios").select("*").eq("usuario", usuario.strip()).limit(1).execute()
+    db = _requerir_db()
+    res = db.table("usuarios").select("*").eq("usuario", usuario.strip()).limit(1).execute()
     return res.data[0] if res.data else None
 
 
@@ -264,13 +294,14 @@ def check_usuario(request: Request, usuario: str = ""):
     if not u:
         return JSONResponse({"existe": False, "autenticado": False, "bloqueado": False})
 
+    db = _requerir_db()
     fila = _obtener_usuario(u)
     if not fila:
         return JSONResponse({"existe": False, "autenticado": False, "bloqueado": False})
 
     bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
     if not bloqueado and fila.get("bloqueado_hasta"):
-        limpiar_bloqueo_operador(supabase, u)
+        limpiar_bloqueo_operador(db, u)
 
     autenticado = (not bloqueado) and _usuario_autenticado(request, u)
     return JSONResponse({
@@ -294,6 +325,7 @@ async def verificar_operador(request: Request):
     u = (body.get("usuario") or "").strip()
     pwd = (body.get("password") or "").strip()
 
+    db = _requerir_db()
     fila = _obtener_usuario(u)
     if not fila:
         return JSONResponse({"ok": False, "error": "El operador no existe."}, status_code=404)
@@ -306,12 +338,12 @@ async def verificar_operador(request: Request):
         )
 
     if fila.get("bloqueado_hasta"):
-        limpiar_bloqueo_operador(supabase, u)
+        limpiar_bloqueo_operador(db, u)
         fila["intentos_fallidos"] = 0
 
     pwd_guardada = str(fila.get("password") or "").strip()
     if not pwd or not hmac.compare_digest(pwd, pwd_guardada):
-        se_bloqueo, _, msg_error = registrar_intento_fallido(supabase, u, fila)
+        se_bloqueo, _, msg_error = registrar_intento_fallido(db, u, fila)
         if se_bloqueo:
             notificar_registro_discord(
                 usuario=u,
@@ -326,17 +358,10 @@ async def verificar_operador(request: Request):
             )
         return JSONResponse({"ok": False, "bloqueado": False, "error": msg_error}, status_code=401)
 
-    limpiar_bloqueo_operador(supabase, u)
+    limpiar_bloqueo_operador(db, u)
 
     resp = JSONResponse({"ok": True, "usuario": u})
-    resp.set_cookie(
-        key=COOKIE_AUTH_NAME,
-        value=_firmar_usuario(u),
-        httponly=True,
-        samesite="lax",
-        max_age=SESION_TTL_SEG,
-        path="/",
-    )
+    _aplicar_cookie_sesion(resp, request, u)
     return resp
 
 
@@ -349,7 +374,7 @@ def vista_alta(
     error: str = "",
     modal: int = 0,
 ):
-    fila = _obtener_usuario(usuario) if usuario.strip() else None
+    fila = _obtener_usuario(usuario) if (usuario.strip() and supabase is not None) else None
     bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila) if fila else (False, 0, "")
     autenticado = bool(fila and not bloqueado and _usuario_autenticado(request, usuario))
     estado_cuentas, _ = _extraer_estado_cuentas(fila) if autenticado else ({}, [])
@@ -368,6 +393,7 @@ def vista_alta(
 
 @app.post("/usuarios/crear")
 def crear_usuario(
+    request: Request,
     usuario: str = Form(...),
     nombre_trato: str = Form(...),
     password: str = Form(...),
@@ -381,6 +407,7 @@ def crear_usuario(
         err_url = urllib.parse.quote("Completa usuario, nombre de trato y contraseña.")
         return RedirectResponse(url=f"/?error={err_url}", status_code=303)
 
+    db = _requerir_db()
     if _obtener_usuario(u) is not None:
         u_url = urllib.parse.quote(u)
         t_url = urllib.parse.quote(trato)
@@ -399,7 +426,7 @@ def crear_usuario(
         fila["gemini_api_key"] = gemini_api_key.strip()
 
     try:
-        supabase.table("usuarios").insert(fila).execute()
+        db.table("usuarios").insert(fila).execute()
     except Exception:
         u_url = urllib.parse.quote(u)
         err_url = urllib.parse.quote(f"No se pudo registrar '{u}' (posible duplicado o restricción en base de datos).")
@@ -416,14 +443,7 @@ def crear_usuario(
     u_url = urllib.parse.quote(u)
     msg_url = urllib.parse.quote(f"Usuario '{u}' creado correctamente. Vincula sus cuentas de Google:")
     resp = RedirectResponse(url=f"/?usuario={u_url}&mensaje={msg_url}&modal=1", status_code=303)
-    resp.set_cookie(
-        key=COOKIE_AUTH_NAME,
-        value=_firmar_usuario(u),
-        httponly=True,
-        samesite="lax",
-        max_age=SESION_TTL_SEG,
-        path="/",
-    )
+    _aplicar_cookie_sesion(resp, request, u)
     return resp
 
 
@@ -441,6 +461,7 @@ def cambiar_password(
         err_url = urllib.parse.quote("La nueva contraseña no puede estar vacía.")
         return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
+    db = _requerir_db()
     fila = _obtener_usuario(u)
     if not fila:
         err_url = urllib.parse.quote(f"El usuario '{u}' no existe.")
@@ -456,7 +477,7 @@ def cambiar_password(
         err_url = urllib.parse.quote("Debes verificar la contraseña actual antes de cambiarla.")
         return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
-    supabase.table("usuarios").update({"password": pwd_nueva}).eq("usuario", u).execute()
+    db.table("usuarios").update({"password": pwd_nueva}).eq("usuario", u).execute()
 
     fila_actualizada = _obtener_usuario(u) or fila
     _, lista_cuentas = _extraer_estado_cuentas(fila_actualizada)
@@ -480,7 +501,7 @@ def google_start(request: Request, usuario: str, slot: str = "principal"):
     if slot_limpio not in MAPA_COLUMNAS:
         raise HTTPException(status_code=400, detail="Slot de cuenta inválido.")
 
-    fila = _obtener_usuario(u)
+    fila = _obtener_usuario(u) if supabase is not None else None
     if fila:
         bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
         if bloqueado:
@@ -490,6 +511,9 @@ def google_start(request: Request, usuario: str, slot: str = "principal"):
             u_url = urllib.parse.quote(u)
             err_url = urllib.parse.quote("Debes ingresar la contraseña del operador antes de conectar cuentas.")
             return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
+
+    if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+        raise HTTPException(status_code=503, detail="Credenciales de Google OAuth no configuradas.")
 
     redirect_uri = _resolver_redirect_uri(request)
     flow = Flow.from_client_config(
@@ -519,6 +543,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    db = _requerir_db()
     fila = _obtener_usuario(usuario)
     if fila:
         bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
@@ -529,6 +554,9 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
             u_url = urllib.parse.quote(usuario)
             err_url = urllib.parse.quote("Sesión no verificada para vincular cuentas a este operador.")
             return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
+
+    if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
+        raise HTTPException(status_code=503, detail="Credenciales de Google OAuth no configuradas.")
 
     redirect_uri = _resolver_redirect_uri(request)
     flow = Flow.from_client_config(
@@ -560,7 +588,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     }
 
     columna = MAPA_COLUMNAS[slot]
-    supabase.table("usuarios").update({columna: json.dumps(token_payload)}).eq("usuario", usuario).execute()
+    db.table("usuarios").update({columna: json.dumps(token_payload)}).eq("usuario", usuario).execute()
 
     fila_actualizada = _obtener_usuario(usuario)
     _, lista_cuentas = _extraer_estado_cuentas(fila_actualizada)
@@ -576,14 +604,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     u_url = urllib.parse.quote(usuario)
     msg_url = urllib.parse.quote(f"Cuenta '{slot}' ({email_google or 'vinculada'}) guardada en {columna}.")
     resp = RedirectResponse(url=f"/?usuario={u_url}&mensaje={msg_url}&modal=1", status_code=303)
-    resp.set_cookie(
-        key=COOKIE_AUTH_NAME,
-        value=_firmar_usuario(usuario),
-        httponly=True,
-        samesite="lax",
-        max_age=SESION_TTL_SEG,
-        path="/",
-    )
+    _aplicar_cookie_sesion(resp, request, usuario)
     return resp
 
 
@@ -594,6 +615,7 @@ def eliminar_token_slot(request: Request, usuario: str = Form(...), slot: str = 
     if slot_limpio not in MAPA_COLUMNAS:
         raise HTTPException(status_code=400, detail="Slot inválido.")
 
+    db = _requerir_db()
     fila = _obtener_usuario(u)
     if fila:
         bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
@@ -607,7 +629,7 @@ def eliminar_token_slot(request: Request, usuario: str = Form(...), slot: str = 
         return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
     columna = MAPA_COLUMNAS[slot_limpio]
-    supabase.table("usuarios").update({columna: None}).eq("usuario", u).execute()
+    db.table("usuarios").update({columna: None}).eq("usuario", u).execute()
 
     fila_actualizada = _obtener_usuario(u)
     _, lista_cuentas = _extraer_estado_cuentas(fila_actualizada)
@@ -631,6 +653,7 @@ def eliminar_usuario(request: Request, usuario: str = Form(...)):
     if not u:
         return RedirectResponse(url="/", status_code=303)
 
+    db = _requerir_db()
     fila = _obtener_usuario(u)
     if fila:
         bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
@@ -643,7 +666,7 @@ def eliminar_usuario(request: Request, usuario: str = Form(...)):
         err_url = urllib.parse.quote("Debes verificar la contraseña del operador antes de eliminarlo.")
         return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
-    supabase.table("usuarios").delete().eq("usuario", u).execute()
+    db.table("usuarios").delete().eq("usuario", u).execute()
     msg_url = urllib.parse.quote(f"Usuario '{u}' eliminado de Supabase.")
     resp = RedirectResponse(url=f"/?mensaje={msg_url}", status_code=303)
     resp.delete_cookie(COOKIE_AUTH_NAME, path="/")
