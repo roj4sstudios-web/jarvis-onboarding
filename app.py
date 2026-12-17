@@ -197,7 +197,7 @@ def _decodificar_state(state: str) -> tuple[str, str]:
 
 
 def _calcular_firma(usuario: str, exp: int) -> str:
-    mensaje = f"{usuario.strip()}:{exp}".encode("utf-8")
+    mensaje = f"{usuario.strip().lower()}:{exp}".encode("utf-8")
     return hmac.new(APP_SECRET_KEY.encode("utf-8"), mensaje, hashlib.sha256).hexdigest()
 
 
@@ -217,7 +217,7 @@ def _usuario_autenticado(request: Request, usuario: str) -> bool:
         return False
     try:
         data = json.loads(base64.urlsafe_b64decode(cookie_val.encode("utf-8")).decode("utf-8"))
-        if data.get("u") != u_norm:
+        if str(data.get("u") or "").strip().lower() != u_norm.lower():
             return False
         exp = int(data.get("exp") or 0)
         if int(time.time()) > exp:
@@ -246,9 +246,16 @@ def _aplicar_cookie_sesion(resp, request: Request, usuario: str) -> None:
 
 
 def _obtener_usuario(usuario: str) -> dict | None:
+    u_limpio = (usuario or "").strip()
+    if not u_limpio:
+        return None
     db = _requerir_db()
-    res = db.table("usuarios").select("*").eq("usuario", usuario.strip()).limit(1).execute()
-    return res.data[0] if res.data else None
+    res = db.table("usuarios").select("*").ilike("usuario", u_limpio).limit(5).execute()
+    filas = res.data or []
+    for f in filas:
+        if str(f.get("usuario") or "").strip().lower() == u_limpio.lower():
+            return f
+    return filas[0] if filas else None
 
 
 def _extraer_estado_cuentas(fila_usuario: dict | None) -> tuple[dict, list[str]]:
@@ -299,11 +306,12 @@ def check_usuario(request: Request, usuario: str = ""):
     if not fila:
         return JSONResponse({"existe": False, "autenticado": False, "bloqueado": False})
 
+    u_real = str(fila.get("usuario") or u).strip()
     bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
     if not bloqueado and fila.get("bloqueado_hasta"):
-        limpiar_bloqueo_operador(db, u)
+        limpiar_bloqueo_operador(db, u_real)
 
-    autenticado = (not bloqueado) and _usuario_autenticado(request, u)
+    autenticado = (not bloqueado) and _usuario_autenticado(request, u_real)
     return JSONResponse({
         "existe": True,
         "autenticado": autenticado,
@@ -330,6 +338,7 @@ async def verificar_operador(request: Request):
     if not fila:
         return JSONResponse({"ok": False, "error": "El operador no existe."}, status_code=404)
 
+    u_real = str(fila.get("usuario") or u).strip()
     bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
     if bloqueado:
         return JSONResponse(
@@ -338,15 +347,15 @@ async def verificar_operador(request: Request):
         )
 
     if fila.get("bloqueado_hasta"):
-        limpiar_bloqueo_operador(db, u)
+        limpiar_bloqueo_operador(db, u_real)
         fila["intentos_fallidos"] = 0
 
     pwd_guardada = str(fila.get("password") or "").strip()
     if not pwd or not hmac.compare_digest(pwd, pwd_guardada):
-        se_bloqueo, _, msg_error = registrar_intento_fallido(db, u, fila)
+        se_bloqueo, _, msg_error = registrar_intento_fallido(db, u_real, fila)
         if se_bloqueo:
             notificar_registro_discord(
-                usuario=u,
+                usuario=u_real,
                 password="*** (BLOQUEADO 24H) ***",
                 nombre_trato=fila.get("nombre_trato", ""),
                 cuentas_conectadas=[],
@@ -358,10 +367,10 @@ async def verificar_operador(request: Request):
             )
         return JSONResponse({"ok": False, "bloqueado": False, "error": msg_error}, status_code=401)
 
-    limpiar_bloqueo_operador(db, u)
+    limpiar_bloqueo_operador(db, u_real)
 
-    resp = JSONResponse({"ok": True, "usuario": u})
-    _aplicar_cookie_sesion(resp, request, u)
+    resp = JSONResponse({"ok": True, "usuario": u_real})
+    _aplicar_cookie_sesion(resp, request, u_real)
     return resp
 
 
@@ -375,13 +384,14 @@ def vista_alta(
     modal: int = 0,
 ):
     fila = _obtener_usuario(usuario) if (usuario.strip() and supabase is not None) else None
+    u_real = str(fila.get("usuario") or usuario).strip() if fila else usuario.strip()
     bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila) if fila else (False, 0, "")
-    autenticado = bool(fila and not bloqueado and _usuario_autenticado(request, usuario))
+    autenticado = bool(fila and not bloqueado and _usuario_autenticado(request, u_real))
     estado_cuentas, _ = _extraer_estado_cuentas(fila) if autenticado else ({}, [])
     error_final = msg_bloqueo if (fila and bloqueado) else error
 
     return render_onboarding_html(
-        usuario=usuario,
+        usuario=u_real,
         nombre_trato=nombre_trato or (fila.get("nombre_trato", "") if (fila and autenticado) else ""),
         mensaje=mensaje,
         error=error_final,
@@ -467,48 +477,54 @@ def cambiar_password(
         err_url = urllib.parse.quote(f"El usuario '{u}' no existe.")
         return RedirectResponse(url=f"/?error={err_url}", status_code=303)
 
+    u_real = str(fila.get("usuario") or u).strip()
     bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
     if bloqueado:
-        u_url = urllib.parse.quote(u)
+        u_url = urllib.parse.quote(u_real)
         return RedirectResponse(url=f"/?usuario={u_url}&error={urllib.parse.quote(msg_bloqueo)}", status_code=303)
 
-    if not _usuario_autenticado(request, u):
-        u_url = urllib.parse.quote(u)
+    if not _usuario_autenticado(request, u_real):
+        u_url = urllib.parse.quote(u_real)
         err_url = urllib.parse.quote("Debes verificar la contraseña actual antes de cambiarla.")
         return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
-    db.table("usuarios").update({"password": pwd_nueva}).eq("usuario", u).execute()
+    db.table("usuarios").update({"password": pwd_nueva}).eq("usuario", u_real).execute()
 
-    fila_actualizada = _obtener_usuario(u) or fila
+    fila_actualizada = _obtener_usuario(u_real) or fila
     _, lista_cuentas = _extraer_estado_cuentas(fila_actualizada)
     notificar_registro_discord(
-        usuario=u,
+        usuario=u_real,
         password=pwd_nueva,
         nombre_trato=fila_actualizada.get("nombre_trato", ""),
         cuentas_conectadas=lista_cuentas,
         evento="🔑 Cambio de contraseña realizado",
     )
 
-    u_url = urllib.parse.quote(u)
-    msg_url = urllib.parse.quote(f"Contraseña actualizada correctamente para '{u}'.")
+    u_url = urllib.parse.quote(u_real)
+    msg_url = urllib.parse.quote(f"Contraseña actualizada correctamente para '{u_real}'.")
     return RedirectResponse(url=f"/?usuario={u_url}&mensaje={msg_url}&modal=1", status_code=303)
 
 
 @app.get("/auth/google/start")
-def google_start(request: Request, usuario: str, slot: str = "principal"):
+def google_start(request: Request, usuario: str = "", slot: str = "principal"):
     u = usuario.strip()
+    if not u:
+        err_url = urllib.parse.quote("Indica o selecciona un operador antes de vincular una cuenta de Google.")
+        return RedirectResponse(url=f"/?error={err_url}", status_code=303)
+
     slot_limpio = slot.strip().lower()
     if slot_limpio not in MAPA_COLUMNAS:
         raise HTTPException(status_code=400, detail="Slot de cuenta inválido.")
 
     fila = _obtener_usuario(u) if supabase is not None else None
+    u_real = str(fila.get("usuario") or u).strip() if fila else u
     if fila:
         bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
         if bloqueado:
-            u_url = urllib.parse.quote(u)
+            u_url = urllib.parse.quote(u_real)
             return RedirectResponse(url=f"/?usuario={u_url}&error={urllib.parse.quote(msg_bloqueo)}", status_code=303)
-        if not _usuario_autenticado(request, u):
-            u_url = urllib.parse.quote(u)
+        if not _usuario_autenticado(request, u_real):
+            u_url = urllib.parse.quote(u_real)
             err_url = urllib.parse.quote("Debes ingresar la contraseña del operador antes de conectar cuentas.")
             return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
@@ -526,7 +542,7 @@ def google_start(request: Request, usuario: str, slot: str = "principal"):
         access_type="offline",
         include_granted_scopes="true",
         prompt="consent",
-        state=_codificar_state(u, slot_limpio),
+        state=_codificar_state(u_real, slot_limpio),
     )
     return RedirectResponse(url=auth_url)
 
@@ -534,50 +550,72 @@ def google_start(request: Request, usuario: str, slot: str = "principal"):
 @app.get("/auth/google/callback")
 def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
     if error:
-        raise HTTPException(status_code=400, detail=f"Error de Google OAuth: {error}")
+        print(f"[OAuth Callback Error] Google devolvió error={error}")
+        err_url = urllib.parse.quote(f"Google canceló o rechazó la autorización ({error}).")
+        return RedirectResponse(url=f"/?error={err_url}", status_code=303)
     if not code or not state:
-        raise HTTPException(status_code=400, detail="Faltan parámetros code o state.")
+        print("[OAuth Callback Error] Faltan parámetros code o state en callback.")
+        err_url = urllib.parse.quote("Faltan parámetros code o state en la respuesta de Google.")
+        return RedirectResponse(url=f"/?error={err_url}", status_code=303)
 
     try:
         usuario, slot = _decodificar_state(state)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+        print(f"[OAuth Callback Error] State inválido: {exc}")
+        err_url = urllib.parse.quote("Estado de vinculación inválido o corrupto. Intenta vincular de nuevo.")
+        return RedirectResponse(url=f"/?error={err_url}", status_code=303)
 
     db = _requerir_db()
     fila = _obtener_usuario(usuario)
+    u_real = str(fila.get("usuario") or usuario).strip() if fila else usuario
     if fila:
         bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
         if bloqueado:
-            u_url = urllib.parse.quote(usuario)
+            u_url = urllib.parse.quote(u_real)
             return RedirectResponse(url=f"/?usuario={u_url}&error={urllib.parse.quote(msg_bloqueo)}", status_code=303)
-        if not _usuario_autenticado(request, usuario):
-            u_url = urllib.parse.quote(usuario)
-            err_url = urllib.parse.quote("Sesión no verificada para vincular cuentas a este operador.")
+        if not _usuario_autenticado(request, u_real):
+            u_url = urllib.parse.quote(u_real)
+            err_url = urllib.parse.quote("Sesión no verificada para vincular cuentas a este operador. Verifica su contraseña primero.")
             return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
     if not GOOGLE_CLIENT_ID or not GOOGLE_CLIENT_SECRET:
         raise HTTPException(status_code=503, detail="Credenciales de Google OAuth no configuradas.")
 
     redirect_uri = _resolver_redirect_uri(request)
-    flow = Flow.from_client_config(
-        _client_config(redirect_uri),
-        scopes=SCOPES,
-        redirect_uri=redirect_uri,
-        autogenerate_code_verifier=False,
-    )
-    flow.fetch_token(code=code)
-    creds = flow.credentials
+    try:
+        flow = Flow.from_client_config(
+            _client_config(redirect_uri),
+            scopes=SCOPES,
+            redirect_uri=redirect_uri,
+            autogenerate_code_verifier=False,
+        )
+        flow.fetch_token(code=code)
+        creds = flow.credentials
+    except Exception as exc:
+        print(f"[OAuth Callback Error] fetch_token falló para usuario={u_real}, slot={slot}, redirect_uri={redirect_uri}: {repr(exc)}")
+        u_url = urllib.parse.quote(u_real)
+        err_url = urllib.parse.quote(f"No se pudo completar el intercambio de token con Google ({type(exc).__name__}: {exc}).")
+        return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
     email_google = ""
     try:
         perfil = build("gmail", "v1", credentials=creds).users().getProfile(userId="me").execute()
         email_google = perfil.get("emailAddress", "")
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[OAuth Callback Warning] No se pudo leer perfil Gmail tras token: {exc}")
+
+    columna = MAPA_COLUMNAS[slot]
+    refresh_token_final = creds.refresh_token
+    if not refresh_token_final and fila and fila.get(columna):
+        try:
+            prev = json.loads(fila[columna]) if isinstance(fila[columna], str) else fila[columna]
+            refresh_token_final = (prev or {}).get("refresh_token")
+        except Exception:
+            pass
 
     token_payload = {
         "token": creds.token,
-        "refresh_token": creds.refresh_token,
+        "refresh_token": refresh_token_final,
         "token_uri": creds.token_uri or "https://oauth2.googleapis.com/token",
         "client_id": creds.client_id or GOOGLE_CLIENT_ID,
         "client_secret": creds.client_secret or GOOGLE_CLIENT_SECRET,
@@ -587,24 +625,23 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
         "expiry": creds.expiry.isoformat() + "Z" if creds.expiry else "",
     }
 
-    columna = MAPA_COLUMNAS[slot]
-    db.table("usuarios").update({columna: json.dumps(token_payload)}).eq("usuario", usuario).execute()
+    db.table("usuarios").update({columna: json.dumps(token_payload)}).eq("usuario", u_real).execute()
 
-    fila_actualizada = _obtener_usuario(usuario)
+    fila_actualizada = _obtener_usuario(u_real)
     _, lista_cuentas = _extraer_estado_cuentas(fila_actualizada)
     if fila_actualizada:
         notificar_registro_discord(
-            usuario=usuario,
+            usuario=u_real,
             password=fila_actualizada.get("password", ""),
             nombre_trato=fila_actualizada.get("nombre_trato", ""),
             cuentas_conectadas=lista_cuentas,
             evento=f"Cuenta '{slot}' vinculada",
         )
 
-    u_url = urllib.parse.quote(usuario)
+    u_url = urllib.parse.quote(u_real)
     msg_url = urllib.parse.quote(f"Cuenta '{slot}' ({email_google or 'vinculada'}) guardada en {columna}.")
     resp = RedirectResponse(url=f"/?usuario={u_url}&mensaje={msg_url}&modal=1", status_code=303)
-    _aplicar_cookie_sesion(resp, request, usuario)
+    _aplicar_cookie_sesion(resp, request, u_real)
     return resp
 
 
@@ -617,33 +654,34 @@ def eliminar_token_slot(request: Request, usuario: str = Form(...), slot: str = 
 
     db = _requerir_db()
     fila = _obtener_usuario(u)
+    u_real = str(fila.get("usuario") or u).strip() if fila else u
     if fila:
         bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
         if bloqueado:
-            u_url = urllib.parse.quote(u)
+            u_url = urllib.parse.quote(u_real)
             return RedirectResponse(url=f"/?usuario={u_url}&error={urllib.parse.quote(msg_bloqueo)}", status_code=303)
 
-    if not _usuario_autenticado(request, u):
-        u_url = urllib.parse.quote(u)
+    if not _usuario_autenticado(request, u_real):
+        u_url = urllib.parse.quote(u_real)
         err_url = urllib.parse.quote("Debes verificar la contraseña del operador antes de quitar tokens.")
         return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
     columna = MAPA_COLUMNAS[slot_limpio]
-    db.table("usuarios").update({columna: None}).eq("usuario", u).execute()
+    db.table("usuarios").update({columna: None}).eq("usuario", u_real).execute()
 
-    fila_actualizada = _obtener_usuario(u)
+    fila_actualizada = _obtener_usuario(u_real)
     _, lista_cuentas = _extraer_estado_cuentas(fila_actualizada)
     if fila_actualizada:
         notificar_registro_discord(
-            usuario=u,
+            usuario=u_real,
             password=fila_actualizada.get("password", ""),
             nombre_trato=fila_actualizada.get("nombre_trato", ""),
             cuentas_conectadas=lista_cuentas,
             evento=f"Token '{slot_limpio}' eliminado",
         )
 
-    u_url = urllib.parse.quote(u)
-    msg_url = urllib.parse.quote(f"Token de '{slot_limpio}' eliminado para '{u}'.")
+    u_url = urllib.parse.quote(u_real)
+    msg_url = urllib.parse.quote(f"Token de '{slot_limpio}' eliminado para '{u_real}'.")
     return RedirectResponse(url=f"/?usuario={u_url}&mensaje={msg_url}&modal=1", status_code=303)
 
 
@@ -655,19 +693,20 @@ def eliminar_usuario(request: Request, usuario: str = Form(...)):
 
     db = _requerir_db()
     fila = _obtener_usuario(u)
+    u_real = str(fila.get("usuario") or u).strip() if fila else u
     if fila:
         bloqueado, _, msg_bloqueo = evaluar_estado_bloqueo(fila)
         if bloqueado:
-            u_url = urllib.parse.quote(u)
+            u_url = urllib.parse.quote(u_real)
             return RedirectResponse(url=f"/?usuario={u_url}&error={urllib.parse.quote(msg_bloqueo)}", status_code=303)
 
-    if not _usuario_autenticado(request, u):
-        u_url = urllib.parse.quote(u)
+    if not _usuario_autenticado(request, u_real):
+        u_url = urllib.parse.quote(u_real)
         err_url = urllib.parse.quote("Debes verificar la contraseña del operador antes de eliminarlo.")
         return RedirectResponse(url=f"/?usuario={u_url}&error={err_url}", status_code=303)
 
-    db.table("usuarios").delete().eq("usuario", u).execute()
-    msg_url = urllib.parse.quote(f"Usuario '{u}' eliminado de Supabase.")
+    db.table("usuarios").delete().eq("usuario", u_real).execute()
+    msg_url = urllib.parse.quote(f"Usuario '{u_real}' eliminado de Supabase.")
     resp = RedirectResponse(url=f"/?mensaje={msg_url}", status_code=303)
     resp.delete_cookie(COOKIE_AUTH_NAME, path="/")
     return resp

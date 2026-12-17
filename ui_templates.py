@@ -88,7 +88,7 @@ def render_onboarding_html(
       --text: #e2e8f0;
       --muted: #64748b;
     }}
-    * {{ box-sizing: border-box; font-family: 'Segoe UI', Consolas, sans-serif; }}
+    *, *::before, *::after {{ box-sizing: border-box; font-family: 'Segoe UI', Consolas, sans-serif; }}
     body {{
       margin: 0;
       min-height: 100vh;
@@ -595,6 +595,13 @@ def render_onboarding_html(
     let timerCheck = null;
     let accionPendiente = "cuentas";
     let operadorAutenticado = {json.dumps(bool(autenticado and u_limpio))};
+
+    document.getElementById("authPasswordInput").addEventListener("keydown", (e) => {{
+      if (e.key === "Enter") {{
+        e.preventDefault();
+        confirmarPassword();
+      }}
+    }});
 
     function toggleSecret(inputId, btn) {{
       const inp = document.getElementById(inputId);
