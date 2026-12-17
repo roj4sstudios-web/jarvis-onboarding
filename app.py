@@ -540,7 +540,6 @@ def google_start(request: Request, usuario: str = "", slot: str = "principal"):
     )
     auth_url, _ = flow.authorization_url(
         access_type="offline",
-        include_granted_scopes="true",
         prompt="consent",
         state=_codificar_state(u_real, slot_limpio),
     )
@@ -583,6 +582,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
 
     redirect_uri = _resolver_redirect_uri(request)
     try:
+        os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
         flow = Flow.from_client_config(
             _client_config(redirect_uri),
             scopes=SCOPES,
